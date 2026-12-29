@@ -1,6 +1,0 @@
-name: BrushPainter
-version: 1.0.0
-main: fr.celestia.brushpainter.BrushPainter
-api-version: '1.21.11'
-author: ElouanLJ
-description: Paint compatible blocks and cycle paintings with a brush.
