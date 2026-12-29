@@ -407,12 +407,23 @@ public final class BrushListener implements Listener {
     }
 
     private String title(DyeColor dye) {
-        String value = dye.name().toLowerCase().replace('_', ' ');
-        StringBuilder result = new StringBuilder();
-        for (String word : value.split(" ")) {
-            if (!result.isEmpty()) result.append(' ');
-            result.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
-        }
-        return result.toString();
+        return switch (dye) {
+            case WHITE -> "Blanc";
+            case ORANGE -> "Orange";
+            case MAGENTA -> "Magenta";
+            case LIGHT_BLUE -> "Bleu clair";
+            case YELLOW -> "Jaune";
+            case LIME -> "Vert clair";
+            case PINK -> "Rose";
+            case GRAY -> "Gris";
+            case LIGHT_GRAY -> "Gris clair";
+            case CYAN -> "Cyan";
+            case PURPLE -> "Violet";
+            case BLUE -> "Bleu";
+            case BROWN -> "Marron";
+            case GREEN -> "Vert";
+            case RED -> "Rouge";
+            case BLACK -> "Noir";
+        };
     }
 }
