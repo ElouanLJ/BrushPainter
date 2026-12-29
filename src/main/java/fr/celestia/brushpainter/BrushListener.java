@@ -52,7 +52,7 @@ public final class BrushListener implements Listener {
     private static final List<String> COLOR_FAMILIES = List.of(
             "WOOL", "CONCRETE", "CONCRETE_POWDER", "TERRACOTTA", "GLAZED_TERRACOTTA",
             "STAINED_GLASS", "STAINED_GLASS_PANE", "CARPET", "SHULKER_BOX",
-            "CANDLE", "BED", "BANNER", "WALL_BANNER"
+            "CANDLE", "BED", "WALL_BANNER", "BANNER"
     );
 
     private final BrushPainter plugin;
