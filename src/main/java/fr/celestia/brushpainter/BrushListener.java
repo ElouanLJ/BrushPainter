@@ -321,11 +321,15 @@ public final class BrushListener implements Listener {
         PlayerInventory inventory = player.getInventory();
         int heldSlot = inventory.getHeldItemSlot();
 
-        ItemStack[] storage = inventory.getStorageContents();
-        for (int slot = 0; slot < storage.length; slot++) {
-            if (slot != heldSlot) restoreBrush(storage[slot]);
+        for (int slot = 0; slot < inventory.getStorageContents().length; slot++) {
+            if (slot == heldSlot) continue;
+            ItemStack item = inventory.getItem(slot);
+            restoreBrush(item);
+            inventory.setItem(slot, item);
         }
-        restoreBrush(inventory.getItemInOffHand());
+        ItemStack offhand = inventory.getItemInOffHand();
+        restoreBrush(offhand);
+        inventory.setItemInOffHand(offhand);
 
         ItemStack held = inventory.getItemInMainHand();
         if (held.getType() != Material.BRUSH) return;
@@ -392,9 +396,17 @@ public final class BrushListener implements Listener {
 
     private void restorePlayerInventory(Player player) {
         PlayerInventory inventory = player.getInventory();
-        for (ItemStack item : inventory.getStorageContents()) restoreBrush(item);
-        for (ItemStack item : inventory.getArmorContents()) restoreBrush(item);
-        restoreBrush(inventory.getItemInOffHand());
+        for (int slot = 0; slot < inventory.getStorageContents().length; slot++) {
+            ItemStack item = inventory.getItem(slot);
+            restoreBrush(item);
+            inventory.setItem(slot, item);
+        }
+        ItemStack[] armor = inventory.getArmorContents();
+        for (ItemStack item : armor) restoreBrush(item);
+        inventory.setArmorContents(armor);
+        ItemStack offhand = inventory.getItemInOffHand();
+        restoreBrush(offhand);
+        inventory.setItemInOffHand(offhand);
     }
 
     public void restoreAllBrushes() {
