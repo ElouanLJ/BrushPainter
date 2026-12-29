@@ -3,130 +3,407 @@ package fr.celestia.brushpainter;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import org.bukkit.Art;
+import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
+import org.bukkit.block.Banner;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.ShulkerBox;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Painting;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 public final class BrushListener implements Listener {
     private static final Map<Material, DyeColor> DYES = new EnumMap<>(Material.class);
+    private static final List<String> COLOR_FAMILIES = List.of(
+            "WOOL", "CONCRETE", "CONCRETE_POWDER", "TERRACOTTA", "GLAZED_TERRACOTTA",
+            "STAINED_GLASS", "STAINED_GLASS_PANE", "CARPET", "SHULKER_BOX",
+            "CANDLE", "BED", "BANNER", "WALL_BANNER"
+    );
+
     private final BrushPainter plugin;
+    private final NamespacedKey dynamicMarkerKey;
+    private final NamespacedKey originalNameKey;
+    private final NamespacedKey originalModelKey;
 
     static {
-        for (DyeColor color : DyeColor.values()) {
-            Material material = Material.matchMaterial(color.name().toLowerCase() + "_dye");
-            if (material != null) DYES.put(material, color);
+        for (DyeColor dye : DyeColor.values()) {
+            Material material = Material.matchMaterial(dye.name().toLowerCase() + "_dye");
+            if (material != null) DYES.put(material, dye);
         }
     }
 
     public BrushListener(BrushPainter plugin) {
         this.plugin = plugin;
+        this.dynamicMarkerKey = new NamespacedKey(plugin, "dynamic_brush");
+        this.originalNameKey = new NamespacedKey(plugin, "original_name");
+        this.originalModelKey = new NamespacedKey(plugin, "original_model");
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onInteract(PlayerInteractEvent event) {
+    public void onBlockInteract(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        if (!plugin.getConfig().getBoolean("blocks.enabled", true)) return;
+
         Player player = event.getPlayer();
         ItemStack brush = player.getInventory().getItemInMainHand();
         if (brush.getType() != Material.BRUSH) return;
-        Block block = event.getClickedBlock();
-        if (block == null) return;
 
         DyeColor dye = DYES.get(player.getInventory().getItemInOffHand().getType());
-        if (!plugin.getConfig().getBoolean("blocks.enabled", true) || dye == null) return;
-        if (paint(block, dye, player, brush)) {
-            event.setCancelled(true);
-            refreshName(player);
+        if (dye == null) {
+            refreshPlayer(player);
+            return;
         }
+
+        Block block = event.getClickedBlock();
+        if (block == null || !paintBlock(block, dye, player, brush)) return;
+
+        event.setCancelled(true);
+        refreshPlayer(player);
     }
 
-    private boolean paint(Block block, DyeColor dye, Player player, ItemStack brush) {
-        Material target = coloredVariant(block.getType(), dye);
+    private boolean paintBlock(Block block, DyeColor dye, Player player, ItemStack brush) {
+        Material target = resolveColoredMaterial(block.getType(), dye);
         if (target == null || target == block.getType()) return false;
 
-        BlockState state = block.getState();
-        if (state instanceof org.bukkit.block.Banner banner) {
-            if (!banner.getPatterns().isEmpty()) return false;
-            banner.setType(target);
-            if (!banner.update(true, false)) return false;
-        } else {
-            block.setType(target, false);
+        BlockState oldState = block.getState();
+        BlockData oldData = block.getBlockData();
+        BlockData targetData;
+        try {
+            String oldString = oldData.getAsString();
+            int propertiesIndex = oldString.indexOf('[');
+            String properties = propertiesIndex >= 0 ? oldString.substring(propertiesIndex) : "";
+            targetData = Bukkit.createBlockData(target.getKey().asString() + properties);
+        } catch (IllegalArgumentException exception) {
+            plugin.getLogger().warning("Unable to preserve block data while painting " + block.getType());
+            return false;
+        }
+
+        ItemStack[] shulkerContents = null;
+        String shulkerName = null;
+        String shulkerLock = null;
+        if (oldState instanceof ShulkerBox shulker) {
+            shulkerContents = cloneContents(shulker.getInventory().getContents());
+            shulkerName = shulker.getCustomName();
+            shulkerLock = shulker.getLock();
+        }
+
+        if (oldState instanceof Banner banner && !banner.getPatterns().isEmpty()) {
+            return false;
+        }
+
+        block.setType(target, false);
+        block.setBlockData(targetData, false);
+
+        if (oldState instanceof ShulkerBox && shulkerContents != null) {
+            BlockState newState = block.getState();
+            if (newState instanceof ShulkerBox shulker) {
+                shulker.getInventory().setContents(shulkerContents);
+                shulker.setCustomName(shulkerName);
+                shulker.setLock(shulkerLock);
+                shulker.update(true, false);
+            }
         }
 
         if (plugin.getConfig().getBoolean("blocks.consume-dye", true)) {
-            ItemStack offhand = player.getInventory().getItemInOffHand();
-            if (offhand.getAmount() <= 1) player.getInventory().setItemInOffHand(null);
-            else offhand.setAmount(offhand.getAmount() - 1);
+            consumeOffhandDye(player);
         }
-        if (plugin.getConfig().getBoolean("blocks.damage-brush", true)) damageBrush(brush);
-        spawnDust(block.getLocation().add(0.5, 0.5, 0.5), dye, "blocks");
+        if (plugin.getConfig().getBoolean("blocks.damage-brush", true)) {
+            damageBrush(player, brush);
+        }
+
+        spawnBlockDust(block.getLocation().add(0.5, 0.5, 0.5), dye);
         return true;
     }
 
-    private Material coloredVariant(Material source, DyeColor dye) {
-        String name = source.name();
-        String color = dye.name();
-        String[] families = {"WOOL", "CONCRETE", "CONCRETE_POWDER", "TERRACOTTA", "GLAZED_TERRACOTTA",
-                "STAINED_GLASS", "STAINED_GLASS_PANE", "CARPET", "SHULKER_BOX", "CANDLE", "BED", "BANNER", "WALL_BANNER"};
-        for (String family : families) {
-            if (name.endsWith("_" + family)) {
-                Material result = Material.matchMaterial(color + "_" + family);
-                if (result != null) return result;
+    private ItemStack[] cloneContents(ItemStack[] contents) {
+        ItemStack[] copy = new ItemStack[contents.length];
+        for (int i = 0; i < contents.length; i++) {
+            copy[i] = contents[i] == null ? null : contents[i].clone();
+        }
+        return copy;
+    }
+
+    private Material resolveColoredMaterial(Material source, DyeColor dye) {
+        String sourceName = source.name();
+        String family = null;
+
+        if (source == Material.GLASS) family = "STAINED_GLASS";
+        else if (source == Material.GLASS_PANE) family = "STAINED_GLASS_PANE";
+        else if (source == Material.TERRACOTTA) family = "TERRACOTTA";
+        else {
+            for (String candidate : COLOR_FAMILIES) {
+                if (sourceName.equals(candidate) || sourceName.endsWith("_" + candidate)) {
+                    family = candidate;
+                    break;
+                }
             }
         }
-        if (source == Material.TERRACOTTA) return Material.matchMaterial(color + "_TERRACOTTA");
-        return null;
+
+        if (family == null) return null;
+        Material result = Material.matchMaterial(dye.name() + "_" + family);
+        return result != null && result.isBlock() ? result : null;
     }
 
-    private void damageBrush(ItemStack brush) {
+    private void consumeOffhandDye(Player player) {
+        ItemStack dye = player.getInventory().getItemInOffHand();
+        if (dye.getAmount() <= 1) player.getInventory().setItemInOffHand(null);
+        else dye.setAmount(dye.getAmount() - 1);
+    }
+
+    private void damageBrush(Player player, ItemStack brush) {
         ItemMeta meta = brush.getItemMeta();
         if (!(meta instanceof Damageable damageable)) return;
-        int next = damageable.getDamage() + 1;
-        if (next >= brush.getType().getMaxDurability()) {
-            brush.setAmount(0);
+
+        int maxDurability = brush.getType().getMaxDurability();
+        int nextDamage = damageable.getDamage() + 1;
+        if (nextDamage >= maxDurability) {
+            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
             return;
         }
-        damageable.setDamage(next);
+
+        damageable.setDamage(nextDamage);
         brush.setItemMeta(meta);
     }
 
-    private void updateName(Player player, DyeColor dye) {
-        if (!plugin.getConfig().getBoolean("brush.dynamic-name", true)) return;
-        ItemStack brush = player.getInventory().getItemInMainHand();
-        if (brush.getType() != Material.BRUSH) return;
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPaintingInteract(PlayerInteractEntityEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) return;
+        if (!plugin.getConfig().getBoolean("painting.enabled", true)) return;
+        if (!(event.getRightClicked() instanceof Painting painting)) return;
+
+        Player player = event.getPlayer();
+        if (player.getInventory().getItemInMainHand().getType() != Material.BRUSH) return;
+
+        Art current = painting.getArt();
+        List<Art> compatible = Arrays.stream(Art.values())
+                .filter(art -> art.getBlockWidth() == current.getBlockWidth()
+                        && art.getBlockHeight() == current.getBlockHeight())
+                .toList();
+
+        if (compatible.size() < 2) return;
+
+        int currentIndex = compatible.indexOf(current);
+        int direction = player.isSneaking() ? -1 : 1;
+        int nextIndex = Math.floorMod(currentIndex + direction, compatible.size());
+        Art next = compatible.get(nextIndex);
+
+        if (!painting.setArt(next, false)) return;
+
+        event.setCancelled(true);
+        spawnPaintingDust(painting.getLocation());
+    }
+
+    private void spawnBlockDust(Location location, DyeColor dye) {
+        if (!plugin.getConfig().getBoolean("blocks.particles.enabled", true)) return;
+        int count = plugin.getConfig().getInt("blocks.particles.count", 24);
+        double spread = plugin.getConfig().getDouble("blocks.particles.spread", 0.45);
+        float size = (float) plugin.getConfig().getDouble("blocks.particles.size", 1.2);
+        plugin.getServer().getWorld(location.getWorld().getUID()).spawnParticle(
+                Particle.DUST, location, count, spread, spread, spread, 0,
+                new Particle.DustOptions(dye.getColor(), size)
+        );
+    }
+
+    private void spawnPaintingDust(Location location) {
+        if (!plugin.getConfig().getBoolean("painting.particles.enabled", true)) return;
+        int count = plugin.getConfig().getInt("painting.particles.count", 32);
+        double spread = plugin.getConfig().getDouble("painting.particles.spread", 0.65);
+        float size = (float) plugin.getConfig().getDouble("painting.particles.size", 1.25);
+        int red = plugin.getConfig().getInt("painting.particles.red", 139);
+        int green = plugin.getConfig().getInt("painting.particles.green", 124);
+        int blue = plugin.getConfig().getInt("painting.particles.blue", 255);
+        Color color = Color.fromRGB(clamp(red), clamp(green), clamp(blue));
+        location.getWorld().spawnParticle(
+                Particle.DUST, location.clone().add(0, 0.5, 0), count,
+                spread, spread, 0.18, 0, new Particle.DustOptions(color, size)
+        );
+    }
+
+    private int clamp(int value) {
+        return Math.max(0, Math.min(255, value));
+    }
+
+    @EventHandler
+    public void onHeld(PlayerItemHeldEvent event) {
+        ItemStack previous = event.getPlayer().getInventory().getItem(event.getPreviousSlot());
+        restoreBrush(previous);
+        scheduleRefresh(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onSwapHands(PlayerSwapHandItemsEvent event) {
+        scheduleRefresh(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (event.getWhoClicked() instanceof Player player) {
+            restoreBrush(event.getCurrentItem());
+            scheduleRefresh(player);
+        }
+    }
+
+    @EventHandler
+    public void onInventoryDrag(InventoryDragEvent event) {
+        if (event.getWhoClicked() instanceof Player player) scheduleRefresh(player);
+    }
+
+    @EventHandler
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        scheduleRefresh(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        scheduleRefresh(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        restorePlayerInventory(event.getPlayer());
+    }
+
+    private void scheduleRefresh(Player player) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (player.isOnline()) refreshPlayer(player);
+        });
+    }
+
+    private void refreshPlayer(Player player) {
+        PlayerInventory inventory = player.getInventory();
+        int heldSlot = inventory.getHeldItemSlot();
+
+        ItemStack[] storage = inventory.getStorageContents();
+        for (int slot = 0; slot < storage.length; slot++) {
+            if (slot != heldSlot) restoreBrush(storage[slot]);
+        }
+        restoreBrush(inventory.getItemInOffHand());
+
+        ItemStack held = inventory.getItemInMainHand();
+        if (held.getType() != Material.BRUSH) return;
+
+        DyeColor dye = DYES.get(inventory.getItemInOffHand().getType());
+        if (dye == null) restoreBrush(held);
+        else applyDynamicAppearance(held, dye);
+    }
+
+    private void applyDynamicAppearance(ItemStack brush, DyeColor dye) {
         ItemMeta meta = brush.getItemMeta();
-        meta.displayName(Component.text("Pinceau " + title(dye), namedColor(dye), TextDecoration.BOLD));
+        PersistentDataContainer data = meta.getPersistentDataContainer();
+
+        if (!data.has(dynamicMarkerKey, PersistentDataType.BYTE)) {
+            Component oldName = meta.displayName();
+            data.set(originalNameKey, PersistentDataType.STRING,
+                    oldName == null ? "__NONE__" : GsonComponentSerializer.gson().serialize(oldName));
+
+            NamespacedKey oldModel = meta.getItemModel();
+            data.set(originalModelKey, PersistentDataType.STRING,
+                    oldModel == null ? "__NONE__" : oldModel.toString());
+            data.set(dynamicMarkerKey, PersistentDataType.BYTE, (byte) 1);
+        }
+
+        if (plugin.getConfig().getBoolean("brush.dynamic-name", true)) {
+            meta.displayName(Component.text("Pinceau " + title(dye), namedColor(dye), TextDecoration.BOLD));
+        }
+        if (plugin.getConfig().getBoolean("brush.dynamic-model", true)) {
+            String modelPath = "brush/" + dye.name().toLowerCase();
+            meta.setItemModel(new NamespacedKey(plugin, modelPath));
+        }
         brush.setItemMeta(meta);
+    }
+
+    private void restoreBrush(ItemStack item) {
+        if (item == null || item.getType() != Material.BRUSH || !item.hasItemMeta()) return;
+        ItemMeta meta = item.getItemMeta();
+        PersistentDataContainer data = meta.getPersistentDataContainer();
+        if (!data.has(dynamicMarkerKey, PersistentDataType.BYTE)) return;
+
+        String oldName = data.get(originalNameKey, PersistentDataType.STRING);
+        if (oldName == null || oldName.equals("__NONE__")) {
+            meta.displayName(null);
+        } else {
+            try {
+                meta.displayName(GsonComponentSerializer.gson().deserialize(oldName));
+            } catch (RuntimeException exception) {
+                meta.displayName(null);
+            }
+        }
+
+        String oldModel = data.get(originalModelKey, PersistentDataType.STRING);
+        if (oldModel == null || oldModel.equals("__NONE__")) {
+            meta.setItemModel(null);
+        } else {
+            meta.setItemModel(NamespacedKey.fromString(oldModel));
+        }
+
+        data.remove(dynamicMarkerKey);
+        data.remove(originalNameKey);
+        data.remove(originalModelKey);
+        item.setItemMeta(meta);
+    }
+
+    private void restorePlayerInventory(Player player) {
+        PlayerInventory inventory = player.getInventory();
+        for (ItemStack item : inventory.getStorageContents()) restoreBrush(item);
+        for (ItemStack item : inventory.getArmorContents()) restoreBrush(item);
+        restoreBrush(inventory.getItemInOffHand());
+    }
+
+    public void restoreAllBrushes() {
+        for (Player player : plugin.getServer().getOnlinePlayers()) restorePlayerInventory(player);
     }
 
     private NamedTextColor namedColor(DyeColor dye) {
         return switch (dye) {
-            case WHITE -> NamedTextColor.WHITE; case ORANGE -> NamedTextColor.GOLD;
-            case MAGENTA, PINK -> NamedTextColor.LIGHT_PURPLE; case LIGHT_BLUE -> NamedTextColor.AQUA;
-            case YELLOW -> NamedTextColor.YELLOW; case LIME -> NamedTextColor.GREEN;
-            case GRAY -> NamedTextColor.DARK_GRAY; case LIGHT_GRAY -> NamedTextColor.GRAY;
-            case CYAN -> NamedTextColor.DARK_AQUA; case PURPLE -> NamedTextColor.DARK_PURPLE;
-            case BLUE -> NamedTextColor.BLUE; case BROWN -> NamedTextColor.GOLD;
-            case GREEN -> NamedTextColor.DARK_GREEN; case RED -> NamedTextColor.RED;
+            case WHITE -> NamedTextColor.WHITE;
+            case ORANGE -> NamedTextColor.GOLD;
+            case MAGENTA, PINK -> NamedTextColor.LIGHT_PURPLE;
+            case LIGHT_BLUE -> NamedTextColor.AQUA;
+            case YELLOW -> NamedTextColor.YELLOW;
+            case LIME -> NamedTextColor.GREEN;
+            case GRAY -> NamedTextColor.DARK_GRAY;
+            case LIGHT_GRAY -> NamedTextColor.GRAY;
+            case CYAN -> NamedTextColor.DARK_AQUA;
+            case PURPLE -> NamedTextColor.DARK_PURPLE;
+            case BLUE -> NamedTextColor.BLUE;
+            case BROWN -> NamedTextColor.GOLD;
+            case GREEN -> NamedTextColor.DARK_GREEN;
+            case RED -> NamedTextColor.RED;
             case BLACK -> NamedTextColor.BLACK;
         };
     }
@@ -139,45 +416,5 @@ public final class BrushListener implements Listener {
             result.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
         }
         return result.toString();
-    }
-
-    private void spawnDust(Location location, DyeColor dye, String section) {
-        if (!plugin.getConfig().getBoolean(section + ".particles.enabled", true)) return;
-        Color color = dye.getColor();
-        int count = plugin.getConfig().getInt(section + ".particles.count", 24);
-        double spread = plugin.getConfig().getDouble(section + ".particles.spread", 0.45);
-        float size = (float) plugin.getConfig().getDouble(section + ".particles.size", 1.2);
-        location.getWorld().spawnParticle(Particle.DUST, location, count, spread, spread, spread, 0,
-                new Particle.DustOptions(color, size));
-    }
-
-    @EventHandler
-    public void onHeld(PlayerItemHeldEvent event) { refreshName(event.getPlayer()); }
-
-    @EventHandler
-    public void onWorld(PlayerChangedWorldEvent event) { refreshName(event.getPlayer()); }
-
-    @EventHandler
-    public void onQuit(PlayerQuitEvent event) { restore(event.getPlayer()); }
-
-    private void refreshName(Player player) {
-        ItemStack brush = player.getInventory().getItemInMainHand();
-        if (brush.getType() != Material.BRUSH) return;
-        DyeColor dye = DYES.get(player.getInventory().getItemInOffHand().getType());
-        if (dye == null) restore(player);
-        else updateName(player, dye);
-    }
-
-    private void restore(Player player) {
-        ItemStack brush = player.getInventory().getItemInMainHand();
-        if (brush.getType() == Material.BRUSH && brush.hasItemMeta()) {
-            ItemMeta meta = brush.getItemMeta();
-            meta.displayName(null);
-            brush.setItemMeta(meta);
-        }
-    }
-
-    public void restoreAllBrushes() {
-        for (Player player : plugin.getServer().getOnlinePlayers()) restore(player);
     }
 }
