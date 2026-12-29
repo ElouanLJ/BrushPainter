@@ -28,6 +28,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BrushPainter
-          path: target/BrushPainter-*.jar
+          path: target/brushpainter-*.jar
           if-no-files-found: error
           retention-days: 14
