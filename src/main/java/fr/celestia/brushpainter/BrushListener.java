@@ -23,7 +23,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
-import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -41,7 +40,6 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
@@ -233,7 +231,7 @@ public final class BrushListener implements Listener {
         int count = plugin.getConfig().getInt("blocks.particles.count", 24);
         double spread = plugin.getConfig().getDouble("blocks.particles.spread", 0.45);
         float size = (float) plugin.getConfig().getDouble("blocks.particles.size", 1.2);
-        plugin.getServer().getWorld(location.getWorld().getUID()).spawnParticle(
+        location.getWorld().spawnParticle(
                 Particle.DUST, location, count, spread, spread, spread, 0,
                 new Particle.DustOptions(dye.getColor(), size)
         );
