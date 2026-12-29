@@ -45,7 +45,7 @@ Le JAR est généré dans `target/BrushPainter-1.0.0-SNAPSHOT.jar`.
 1. Copier le JAR dans le dossier `plugins/`.
 2. Démarrer le serveur Paper 1.21.11.
 3. Ajuster `plugins/BrushPainter/config.yml`.
-4. Installer le resource pack pour voir les modèles colorés.
+4. Télécharger le resource pack depuis la branche [resource-pack](https://github.com/ElouanLJ/BrushPainter/archive/refs/heads/resource-pack.zip), puis installer le ZIP dans le dossier `resourcepacks/` du client.
 
 ## Configuration
 
@@ -60,4 +60,4 @@ Le JAR est généré dans `target/BrushPainter-1.0.0-SNAPSHOT.jar`.
 
 ## Resource pack
 
-Le dossier `resource-pack/` contient les définitions de modèles. Le pack doit être distribué aux joueurs séparément du plugin.
+Le resource pack est fourni dans la branche [`resource-pack`](https://github.com/ElouanLJ/BrushPainter/tree/resource-pack). Il contient les 16 modèles, leurs définitions et leurs textures PNG. Le pack doit être distribué aux joueurs séparément du plugin.
