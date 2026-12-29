@@ -2,9 +2,13 @@ painting:
   enabled: true
   particles:
     enabled: true
-    count: 24
-    spread: 0.45
-    size: 1.2
+    count: 32
+    spread: 0.65
+    size: 1.25
+    red: 139
+    green: 124
+    blue: 255
+
 blocks:
   enabled: true
   consume-dye: true
@@ -14,23 +18,11 @@ blocks:
     count: 24
     spread: 0.45
     size: 1.2
+
 brush:
   dynamic-name: true
   dynamic-model: true
-  model-data:
-    white: 1001
-    orange: 1002
-    magenta: 1003
-    light_blue: 1004
-    yellow: 1005
-    lime: 1006
-    pink: 1007
-    gray: 1008
-    light_gray: 1009
-    cyan: 1010
-    purple: 1011
-    blue: 1012
-    brown: 1013
-    green: 1014
-    red: 1015
-    black: 1016
+
+resource-pack:
+  # Place the generated resource pack on a web host and configure it on your server.
+  required-for-dynamic-model: true
