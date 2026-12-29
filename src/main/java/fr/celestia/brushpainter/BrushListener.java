@@ -260,8 +260,10 @@ public final class BrushListener implements Listener {
 
     @EventHandler
     public void onHeld(PlayerItemHeldEvent event) {
-        ItemStack previous = event.getPlayer().getInventory().getItem(event.getPreviousSlot());
+        PlayerInventory inventory = event.getPlayer().getInventory();
+        ItemStack previous = inventory.getItem(event.getPreviousSlot());
         restoreBrush(previous);
+        inventory.setItem(event.getPreviousSlot(), previous);
         scheduleRefresh(event.getPlayer());
     }
 
@@ -337,6 +339,7 @@ public final class BrushListener implements Listener {
         DyeColor dye = DYES.get(inventory.getItemInOffHand().getType());
         if (dye == null) restoreBrush(held);
         else applyDynamicAppearance(held, dye);
+        inventory.setItemInMainHand(held);
     }
 
     private void applyDynamicAppearance(ItemStack brush, DyeColor dye) {
