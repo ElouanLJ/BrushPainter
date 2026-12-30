@@ -140,11 +140,13 @@ public final class BrushListener implements Listener {
             }
         }
 
-        if (plugin.getConfig().getBoolean("blocks.consume-dye", true)) {
-            consumeOffhandDye(player);
-        }
-        if (plugin.getConfig().getBoolean("blocks.damage-brush", true)) {
-            damageBrush(player, brush);
+        if (player.getGameMode() != GameMode.CREATIVE) {
+            if (plugin.getConfig().getBoolean("blocks.consume-dye", true)) {
+                consumeOffhandDye(player);
+            }
+            if (plugin.getConfig().getBoolean("blocks.damage-brush", true)) {
+                damageBrush(player, brush);
+            }
         }
 
         spawnBlockDust(block.getLocation().add(0.5, 0.5, 0.5), dye);
