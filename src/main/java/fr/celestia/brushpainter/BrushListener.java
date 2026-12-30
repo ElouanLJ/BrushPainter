@@ -8,6 +8,7 @@ import org.bukkit.Art;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.DyeColor;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -186,6 +187,8 @@ public final class BrushListener implements Listener {
     }
 
     private void damageBrush(Player player, ItemStack brush) {
+        if (player.getGameMode() == GameMode.CREATIVE) return;
+
         ItemMeta meta = brush.getItemMeta();
         if (!(meta instanceof Damageable damageable)) return;
 
