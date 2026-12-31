@@ -98,6 +98,8 @@ public final class BrushListener implements Listener {
     }
 
     private boolean paintBlock(Block block, DyeColor dye, Player player, ItemStack brush) {
+        // Capture the server-side game mode before changing the block.
+        boolean creative = player.getGameMode() == GameMode.CREATIVE;
         Material target = resolveColoredMaterial(block.getType(), dye);
         if (target == null || target == block.getType()) return false;
 
@@ -140,7 +142,9 @@ public final class BrushListener implements Listener {
             }
         }
 
-        if (player.getGameMode() != GameMode.CREATIVE) {
+        // Creative mode never consumes dye and never damages the brush,
+        // regardless of the configuration values.
+        if (!creative) {
             if (plugin.getConfig().getBoolean("blocks.consume-dye", true)) {
                 consumeOffhandDye(player);
             }
